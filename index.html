@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relay | People systems</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#163831;font:15px/1.5 system-ui}header{background:#103c34;color:white}nav,main{width:min(1160px,92%);margin:auto}nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}nav{padding:18px 0}strong{font-size:23px;letter-spacing:-1px}strong:before{content:'◩';color:#d3f482;margin-right:9px}.push{margin-left:auto}main{padding:36px 0}h1,h2,h3,p{margin:0 0 12px}h1{font-size:clamp(28px,4vw,42px);letter-spacing:-1.6px}h2{font-size:21px}small,label,th{font-size:12px;font-weight:600;letter-spacing:.5px}button,select{font:inherit;padding:10px 15px;border:1px solid #ced8ce;border-radius:8px;background:white;color:inherit;cursor:pointer}button:hover,button.on{background:#e2eedb}nav select{color:#183931}button.primary{background:#154e41;color:white;border:none}button.primary:hover{background:#28725f}.stats,.grid{display:grid;gap:18px;grid-template-columns:repeat(3,1fr);margin:18px 0}.grid{grid-template-columns:1.1fr 1fr}article{background:white;border:1px solid #dce2d9;border-radius:16px;padding:24px;overflow:auto}.stats article:first-child{background:#174c40;color:white}.stats b{display:block;font-size:36px;letter-spacing:-1px}progress{width:100%;height:10px;accent-color:#aede60}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:12px 6px;border-bottom:1px solid #edf0e9}th,p{color:#566b64}.tag{background:#ffedcf;color:#804314;border-radius:6px;padding:5px 9px;font-size:13px}section{padding:16px;background:#f2f6ed;border-radius:10px;margin:16px 0}.bad{color:#ae392a}.good{color:#147457}.scroll{max-height:440px;overflow:auto}#error{color:#a1392c}hr{border:0;border-top:1px solid #ddd;margin:22px 0}@media(max-width:800px){.grid,.stats{grid-template-columns:1fr}article{padding:16px}.stats{gap:6px}.stats b{display:inline;margin-left:12px;font-size:24px}}
+</style>
+<header><nav><strong>Relay</strong> People systems <small class="push">SIMULATION</small><label for="role">Act as</label><select id="role"><option>Analyst</option><option>Payroll</option><option>Access admin</option></select></nav></header>
+<main><small>SYDNEY &nbsp; / &nbsp; HOSPITALITY OPERATIONS</small><h1>Workforce reconciliation</h1>
+<p>SAP SuccessFactors → UKG Pro Workforce Management &nbsp; · &nbsp; Synthetic snapshot</p>
+<div id="stats" class="stats"></div><div class="row" id="tabs"></div><div id="error" role="alert"></div><div id="content"></div>
+<button onclick="downloadLog()">Export audit JSON</button> <button id="reset" onclick="if(confirm('Restore the sample data and clear demo history?')) send('reset')">Reset demo</button></main>
+<script>
+let data,page=0
+const el=id=>document.getElementById(id)
+const table=(headers,rows)=>'<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+async function send(action,id,code){
+ try{
+ const r=await fetch(action?'/action':'/state',action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id,code,actor:el('role').value})}:{})
+ const result=await r.json()
+ if(!r.ok)throw Error(result.error)
+ data=result;el('error').textContent='';render()
+ }catch(e){el('error').textContent=e.message}
+}
+function downloadLog(){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='relay-evidence.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+el('role').onchange=render
+function render(){
+ const {issues,total,change:c,tests,reference,mapping,audit}=data
+ const n=issues.filter(i=>i.active).length,ok=total-issues.length,role=el('role').value
+ el('reset').hidden=role!=='Analyst'
+ el('stats').innerHTML=`<article>Aligned workers<b>${ok} / ${total}</b><progress value="${ok}" max="${total}"></progress></article><article>Blocked transfers<b>${n}</b>Venue assignment</article><article>Access exceptions<b>${issues.length-n}</b>Inactive in HR</article>`
+ el('tabs').innerHTML=['Exceptions','Location rules','Audit trail'].map((t,i)=>`<button class="${page===i?'on':''}" onclick="page=${i};render()">${t}</button>`).join('')
+ const step=c?.status||'New'
+ const button=(action,title,who='Analyst')=>role===who?`<button class="primary" onclick="send('${action}',${c?.id||0})">${title}</button>`:'Switch to '+who+' to continue.'
+ const workflow=['New','Failed','Rolled back'].includes(step)?role==='Analyst'?`<div class="row"><label for="code">QUAY →</label><select id="code">${Object.values(reference).map(v=>'<option>'+v+'</option>').join('')}</select><button class="primary" onclick="send('draft',0,el('code').value)">Create change</button></div>`:'Switch to Analyst to propose a rule.':step==='Draft'?button('test','Run mapping tests'):step==='Tested'?button('approve','Accept UAT','Payroll'):step==='Approved'?button('deploy','Release & replay'):button('rollback','Roll back release')
+ el('content').innerHTML='<div class="grid">'+(page===2?`<article style="grid-column:1/-1"><h2>Change history</h2>${table(['UTC','Role','Event'],audit.map(a=>[a.stamp,a.actor,a.detail]))}</article>`:page===1?`<article><h2>Approved venue directory</h2>${table(['HR site','Expected UKG','Deployed rule'],Object.entries(reference).map(([k,v])=>[k,v,mapping.find(m=>m.site===k)?.code||'Missing']))}</article>`:`<article><h2>Exception queue</h2>
+ ${issues.length>n?`<section><b>W1052 · Access retained</b><p>HR status is inactive. The UKG account is still enabled.</p>${role==='Access admin'?`<button onclick="send('disable','W1052')">Disable UKG access</button>`:'Switch to Access admin to disable.'}</section>`:''}
+ ${n?`<div class="scroll">${table(['Worker','HR site','UKG now','Cause'],issues.filter(i=>i.active).map(i=>[i.id,i.site,i.target,i.reason]))}</div>`:!issues.length?'All workers reconciled.':'No blocked transfers.'}</article>`)+(page===2?'':`<article><div class="row"><h2>Venue transfer</h2><span class="tag push">${c?'CR-'+c.id+' · ':''}${step}</span></div>
+ <p>Workers moved to Quay remain assigned to Cove in UKG until the new venue rule is released.</p>
+ <section><small>APPROVED DIRECTORY</small><h3>QUAY → SYD-04</h3>${c?'Proposed destination · '+c.code:'The integration holds unknown venues for review.'}</section>
+ ${tests.length?table(['Test site','Expected','Actual','Result'],tests.map(t=>[t.site,t.expected||'Hold',t.actual||'Hold',t.pass?'<b class="good">Pass</b>':'<b class="bad">Fail</b>'])):''}
+ <hr>${step==='Tested'?'<p>Payroll review · Confirm '+n+' transfers from SYD-01 to SYD-04, unchanged existing rules and a hold for unknown sites.</p>':''}${workflow}</article>`)+'</div>'
+}
+send()
+</script></html>
